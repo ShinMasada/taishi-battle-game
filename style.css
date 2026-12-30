@@ -418,22 +418,21 @@ kbd {
   position: absolute;
   z-index: 3;
   inset: auto 16px 13px;
-  max-width: 270px;
+  max-width: 390px;
   margin: auto;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 9px;
-  align-items: center;
-  padding: 4px 7px;
-  background: #1f1020e8;
-  border: 1px solid #a36075;
-  color: #ffcfce;
-  font-size: 10px;
-  font-weight: 700;
+  padding: 6px 10px 7px;
+  background: #1f1020ef;
+  border: 1px solid #b5677c;
+  color: #ffe5e3;
   pointer-events: none;
 }
-#boss-track { height: 5px; background: #502b45; }
-#boss-fill { width: 100%; height: 100%; background: #ff819c; }
+.boss-heading { display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 4px; }
+#boss-kind { color: #ffb9a3; font-size: 10px; font-weight: 750; }
+#boss-hp { margin-left: auto; font: 700 10px/1.1 var(--mono); white-space: nowrap; }
+#boss-track { height: 6px; background: #512c47; }
+#boss-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #e65184, #ff9ea7); }
+.boss-hud[data-major="true"] { border-color: #ed795e; box-shadow: 0 0 18px #ef745535; }
+.boss-hud[data-major="true"] #boss-fill { background: linear-gradient(90deg, #f04972, #ffad58); }
 .special-control {
   display: flex;
   gap: 7px;
@@ -450,7 +449,7 @@ kbd {
 .special-control:hover:not(:disabled) { border-color: var(--accent); background: #313e23; }
 .special-control:disabled { opacity: .66; cursor: default; }
 .special-control kbd { color: var(--accent); background: #283420; border-color: #647a43; }
-#special-state { color: #c8d9ad; font: 700 10px/1.2 var(--mono); }
+.skill-state { color: #c8d9ad; font: 700 10px/1.2 var(--mono); }
 .growth-icon { font: 900 15px/1 sans-serif; }
 .growth-stats { display: grid; grid-template-columns: 1fr 1fr; margin-top: 12px; }
 .growth-stats div { display: grid; gap: 2px; padding: 0 8px; }
@@ -463,7 +462,7 @@ kbd {
 .unlocks .unlocked { color: var(--text); }
 .unlocks .unlocked span { color: var(--accent); }
 .touch-actions { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; }
-.touch-controls .touch-special { grid-column: 1 / -1; min-height: 36px; border-color: #d2ee86; color: #e4ffb2; background: #314322; }
+.touch-controls .touch-special { min-height: 38px; border-color: #d2ee86; color: #e4ffb2; background: #314322; }
 .touch-controls .touch-special[aria-disabled="true"] { opacity: .63; }
 .touch-controls #touch-special-state { font-size: 10px; }
 @media (max-width: 780px) {
@@ -484,6 +483,83 @@ kbd {
   .touch-controls .touch-attack { min-width: 45px; min-height: 42px; }
 }
 @media (pointer: coarse) {
-  .arena-footer .special-control { display: none; }
+  .arena-footer .skill-controls { display: none; }
 }
 
+.skill-controls { display: inline-flex; justify-content: center; gap: 5px; }
+.role-control { background: #2c2338; border-color: #715784; color: #eddbff; }
+.role-control kbd { color: #efceff; border-color: #7d6387; background: #372740; }
+.role-control .skill-state { color: #e3ceed; }
+.role-control:hover:not(:disabled) { background: #392c45; border-color: #e4b8ff; }
+.role-tag { margin-left: auto; color: #e0c4ed; font-size: 11px; }
+.touch-controls .touch-role { min-height: 38px; background: #3a2c4a; border-color: #ad87ca; color: #efdfff; }
+.touch-controls .touch-role[aria-disabled="true"] { opacity: .63; }
+#touch-role-state { font-size: 10px; }
+.touch-controls .touch-actions button { white-space: normal; }
+.enemy-guide { padding-block: 11px; color: var(--muted); font-size: 11px; }
+.enemy-guide summary { cursor: pointer; color: var(--text); font-size: 12px; font-weight: 750; }
+.enemy-guide dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 9px; margin: 9px 0 0; }
+.enemy-guide dd { margin: 0; }
+
+.choice-dialog {
+  width: min(700px, calc(100% - 28px));
+  max-height: calc(100% - 20px);
+  margin: auto;
+  padding: clamp(12px, 3vw, 24px);
+  color: var(--text);
+  border: 1px solid #776481;
+  border-top: 2px solid var(--accent);
+  border-radius: 7px;
+  background: #191521;
+  box-shadow: 0 24px 80px #08050ccd;
+  overflow: auto;
+}
+.choice-dialog::backdrop { background: #0b0711d4; }
+.choice-dialog .dialog-heading { margin-bottom: 14px; }
+.dialog-heading h2 { margin: 0; font-size: clamp(20px, 3.8vw, 31px); line-height: 1.15; }
+.dialog-heading p { margin: 6px 0 0; color: #c3b5cd; font-size: 12px; }
+.choice-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.choice-card {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  padding: 11px 9px 10px;
+  color: var(--text);
+  border: 1px solid #4e435c;
+  border-radius: 5px;
+  background: #252032;
+  text-align: left;
+}
+.choice-card:hover { border-color: var(--choice-tint, var(--accent)); }
+.choice-card[aria-pressed="true"] { border-color: var(--choice-tint, var(--accent)); background: #323043; box-shadow: inset 0 -2px var(--choice-tint, var(--accent)); }
+.choice-card canvas { position: static; display: block; width: 48px; height: 56px; margin: 1px auto 6px; image-rendering: pixelated; }
+.choice-key { position: absolute; top: 6px; right: 6px; font: 700 10px/1 var(--mono); color: #b5a6c5; opacity: .85; }
+.choice-card strong { display: block; padding-right: 8px; font-size: 14px; color: var(--choice-tint, var(--accent)); }
+.choice-card small { display: block; margin-top: 4px; color: #ded3e9; font-size: 11px; line-height: 1.38; }
+.choice-card .choice-skill { color: var(--text); font-weight: 800; }
+.choice-card .role-numbers { color: #bfb3ca; font: 700 9px/1.55 var(--mono); }
+.upgrade-card { min-height: 72px; }
+.upgrade-card strong { padding-top: 3px; }
+.dialog-actions { display: flex; justify-content: end; align-items: center; gap: 10px; margin-top: 14px; }
+.dialog-actions .restart { margin: 0; }
+.dialog-actions .primary { min-width: 0; min-height: 41px; padding-inline: 14px; font-size: 13px; }
+@media (pointer: coarse) {
+  .choice-key { display: none; }
+}
+@media (max-width: 560px) and (orientation: portrait) {
+  .choice-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .choice-card canvas { width: 38px; height: 44px; }
+  .boss-heading { gap: 4px; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  .choice-dialog { padding-block: 11px 14px; }
+  .choice-card { padding-block: 6px 8px; }
+  .choice-card canvas { width: 38px; height: 44px; margin-bottom: 4px; }
+  .choice-dialog .dialog-heading, .dialog-actions { margin-block: 0 8px; }
+  .dialog-actions { margin-top: 8px; margin-bottom: 0; }
+}
+@media (max-width: 340px) {
+  .touch-controls .touch-actions { max-width: 112px; }
+  .touch-controls .touch-actions button { padding-inline: 3px; font-size: 11px; }
+  #touch-special-state, #touch-role-state { font-size: 8px; }
+}

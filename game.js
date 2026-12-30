@@ -2,6 +2,23 @@
   "use strict";
 
   const byId = (id) => document.getElementById(id);
+  const roles = [
+    { id: "blade", name: "剣士", skill: "断空斬", description: "正面を長く斬り裂く", hp: 160, power: 29, speed: 92, cooldown: 5.7, tint: "#d9fb8b", armor: "#55446f", cape: "#f27655" },
+    { id: "guard", name: "重装兵", skill: "守護衝", description: "周囲を吹き飛ばして回復", hp: 220, power: 34, speed: 78, cooldown: 8.2, tint: "#ffd497", armor: "#765834", cape: "#ebad5d" },
+    { id: "scout", name: "斥候", skill: "影渡り", description: "斬り抜けて前方へ瞬間移動", hp: 135, power: 24, speed: 111, cooldown: 5.1, tint: "#a9f4df", armor: "#397067", cape: "#68ccbd" },
+    { id: "storm", name: "雷術師", skill: "落雷陣", description: "離れた集団に雷を落とす", hp: 142, power: 27, speed: 88, cooldown: 6.6, tint: "#e5b9ff", armor: "#694c96", cape: "#c089ff" }
+  ];
+  const upgrades = [
+    { name: "体力アップ", description: "最大ライフ +34　ライフ回復", apply: (r) => { r.maxHP += 34; r.hp = Math.min(r.maxHP, r.hp + 48); } },
+    { name: "移動速度アップ", description: "移動速度を強化", apply: (r) => { r.speed += Math.max(1.8, (171 - r.speed) * .11); } },
+    { name: "攻撃力アップ", description: "攻撃力 +9", apply: (r) => { r.power += 9; } },
+    { name: "固有スキル強化", description: "固有スキルの威力 +25%", apply: (r) => { r.skillBoost += .25; } }
+  ];
+  const roleDialog = byId("role-dialog");
+  const upgradeDialog = byId("upgrade-dialog");
+  let roleIndex = 0;
+  let pickerOrigin = "ready";
+
   const canvas = byId("game");
   const ctx = canvas.getContext("2d");
   const width = canvas.width;
@@ -16,6 +33,8 @@
   const fullscreenButton = byId("fullscreen");
   const touchControls = byId("touch-controls");
   const specialButton = byId("special");
+  const roleButton = byId("role-skill");
+  const touchRole = byId("touch-controls").querySelector(".touch-role");
   const touchSpecial = touchControls.querySelector(".touch-special");
   const unlocks = Array.from(byId("unlocks").children, (element) => ({
     element, level: Number(element.dataset.level), name: element.lastChild.textContent.trim()
@@ -26,9 +45,13 @@
     kills: byId("kills"), score: byId("score"), clock: byId("clock"),
     bestScore: byId("best-score"), bestKills: byId("best-kills"),
     callout: byId("combat-callout"), status: byId("run-status"),
-    power: byId("power"), speed: byId("speed"), special: byId("special-state"),
+    power: byId("power"), speed: byId("speed"), role: byId("active-role"),
+    specialName: byId("special-name"), special: byId("special-state"),
+    roleName: byId("role-skill-name"), roleState: byId("role-state"),
+    touchRoleName: byId("touch-role-name"), touchRoleState: byId("touch-role-state"),
     touchSpecial: byId("touch-special-state"), touchSpecialName: byId("touch-special-name"), boss: byId("boss-hud"),
-    bossFill: byId("boss-fill"), bossTrack: byId("boss-track")
+    bossFill: byId("boss-fill"), bossTrack: byId("boss-track"), bossKind: byId("boss-kind"),
+    bossName: byId("boss-name"), bossHP: byId("boss-hp")
   };
 
   const background = new Image();
@@ -37,8 +60,9 @@
   const keys = new Set();
   const touchKeys = new Set();
   const keyMap = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyW",
-    "KeyA", "KeyS", "KeyD", "Space", "ShiftLeft", "ShiftRight", "KeyF"]);
-  const startingHP = 160;
+    "KeyA", "KeyS", "KeyD", "Space", "ShiftLeft", "ShiftRight", "KeyE", "KeyF"]);
+  const ultimateCooldown = 20;
+  const choiceKeys = ["Digit1", "Digit2", "Digit3", "Digit4"];
   const crowdLimit = 3400;
   const cellSize = 8;
   const worldMargin = 142;
@@ -46,7 +70,7 @@
   const gridWidth = Math.ceil((width + worldInset * 2) / cellSize);
   const gridHeight = Math.ceil((height + worldInset * 2 + 25) / cellSize);
   const density = new Uint16Array(gridWidth * gridHeight);
-  const swingThreshold = Math.cos(1.78);
+  const swingThreshold = Math.cos(1.52);
   const tau = Math.PI * 2;
   const countText = new Intl.NumberFormat("ja-JP").format;
   let mode = "ready";
@@ -55,6 +79,7 @@
   let attackRequest = null;
   let dashRequested = false;
   let specialRequested = false;
+  let roleRequested = false;
   let audioContext;
   let noiseBuffer;
   let audioBus;
@@ -83,13 +108,13 @@
   }
 
   function syncHUD() {
-    const { hp, maxHP, level, xp, xpNeeded, kills, score, time, zombies, boss, specialIn } = run;
+    const { hp, maxHP, level, xp, xpNeeded, kills, score, time, zombies, role } = run;
     fields.hp.textContent = hp + " / " + maxHP;
     fields.track.setAttribute("aria-valuemax", maxHP);
     fields.track.setAttribute("aria-valuenow", hp);
     fields.fill.style.width = hp / maxHP * 100 + "%";
     fields.level.textContent = digits(level, 2);
-    const xpPercent = Math.floor(xp / xpNeeded * 100);
+    const xpPercent = Math.min(100, Math.floor(xp / xpNeeded * 100));
     fields.xp.setAttribute("aria-valuenow", xpPercent);
     fields.xpFill.style.width = xpPercent + "%";
     fields.horde.textContent = countText(zombies.length);
@@ -99,29 +124,42 @@
     fields.bestKills.textContent = countText(bestKills);
     fields.clock.textContent = digits(Math.floor(time / 60), 2) + ":" + digits(Math.floor(time % 60), 2);
     fields.power.textContent = run.power;
-    fields.speed.textContent = run.speed.toFixed(level > 1 ? 1 : 0);
+    fields.speed.textContent = run.speed.toFixed(run.speed % 1 === 0 ? 0 : 1);
+    fields.role.textContent = role.name;
     for (const skill of unlocks) skill.element.classList.toggle("unlocked", level >= skill.level);
 
-    const ready = specialIn <= 0;
-    specialButton.disabled = mode !== "playing";
-    specialButton.setAttribute("aria-disabled", !ready || mode !== "playing");
-    touchSpecial.disabled = !ready;
-    touchSpecial.setAttribute("aria-disabled", !ready);
-    const recharge = specialIn.toFixed(1) + "秒";
-    const skillName = specialButton.querySelector("span");
-    if (skillName.textContent !== run.specialLabel) {
-      skillName.textContent = run.specialLabel;
-      fields.touchSpecialName.textContent = run.specialLabel;
-    }
-    fields.special.textContent = mode === "ready" ? "出撃後に使用可能" : ready ? "使用可能" : recharge;
-    fields.touchSpecial.textContent = ready ? "使用可能" : recharge;
+    syncSkill(specialButton, touchSpecial, fields.special, fields.touchSpecial, run.specialIn);
+    syncSkill(roleButton, touchRole, fields.roleState, fields.touchRoleState, run.roleIn);
+    fields.specialName.textContent = fields.touchSpecialName.textContent = run.specialLabel;
+    fields.roleName.textContent = fields.touchRoleName.textContent = role.skill;
 
+    const boss = run.boss || run.midboss;
     fields.boss.hidden = !boss;
     if (boss) {
-      const percent = Math.ceil(Math.max(0, boss.hp) / boss.maxHP * 100);
+      const major = boss.kind === "boss";
+      const hpLeft = Math.max(0, Math.ceil(boss.hp));
+      const percent = boss.hp / boss.maxHP * 100;
+      fields.boss.dataset.major = major;
+      fields.bossKind.textContent = major ? (boss.enraged ? "ボス戦・狂乱" : "ボス戦") : "中ボス";
+      fields.bossName.textContent = boss.name;
+      fields.bossHP.textContent = countText(hpLeft) + " / " + countText(boss.maxHP);
       fields.bossFill.style.width = percent + "%";
-      fields.bossTrack.setAttribute("aria-valuenow", percent);
+      fields.bossTrack.setAttribute("aria-label", boss.name + " のライフ");
+      fields.bossTrack.setAttribute("aria-valuemax", boss.maxHP);
+      fields.bossTrack.setAttribute("aria-valuenow", hpLeft);
     }
+  }
+
+  function syncSkill(button, touchButton, message, touchMessage, cooldown) {
+    const playing = mode === "playing";
+    const ready = cooldown <= 0;
+    button.disabled = !playing;
+    button.setAttribute("aria-disabled", !playing || !ready);
+    touchButton.disabled = !ready;
+    touchButton.setAttribute("aria-disabled", !ready);
+    const countdown = ready ? "使用可能" : Math.ceil(cooldown * 10) / 10 + "秒";
+    message.textContent = mode === "ready" ? "出撃後に使用可能" : countdown;
+    touchMessage.textContent = countdown;
   }
 
   function updateRecords() {
@@ -235,18 +273,24 @@
         noise("lowpass", 950, 205, .12, .18);
         thump(103, 49, .13, .15);
         break;
+      case "skill":
+        noise("bandpass", 1350, 5300, .23, .19, 0, .035);
+        thump(260, 66, .21, .22, .028);
+        break;
       case "arrow":
         noise("bandpass", 5400, 1750, .095, .075, 0, .010);
         break;
     }
   }
 
-  function freshRun() {
+  function freshRun(role = roles[roleIndex]) {
     return {
-      hp: startingHP, maxHP: startingHP, level: 1, xp: 0, xpNeeded: 42,
-      power: 24, speed: 91, kills: 0, score: 0, time: 0, flash: 0, shake: 0,
-      spawnCarry: 0, archerAt: 2.1, bossAt: 20, archers: 0, boss: null,
-      hudIn: 0, bannerFor: 0, hitStop: 0, specialIn: 0, swings: 0, healTick: 0,
+      role, hp: role.hp, maxHP: role.hp, level: 1, xp: 0, xpNeeded: 42,
+      power: role.power, speed: role.speed, kills: 0, score: 0, time: 0, flash: 0, shake: 0,
+      spawnCarry: 0, bossAt: 44, midbossAt: 18, boss: null, midboss: null,
+      enemyAt: Object.fromEntries(enemySchedules.map(({kind, first}) => [kind, first])),
+      enemyCounts: Object.fromEntries(enemySchedules.map(({kind}) => [kind, 0])),
+      hudIn: 0, bannerFor: 0, hitStop: 0, specialIn: 0, roleIn: 0, skillBoost: 1, swings: 0, healTick: 0,
       specialLabel: "天裂無双", announcementKind: "", lastArrowSound: -1,
       hero: {
         x: width / 2, y: height * .56, face: 1, aim: 0, moving: false,
@@ -298,6 +342,7 @@
     attackRequest = null;
     dashRequested = false;
     specialRequested = false;
+    roleRequested = false;
     touchControls.querySelectorAll(".is-held").forEach((button) => button.classList.remove("is-held"));
   }
 
@@ -331,10 +376,14 @@
     fields.callout.hidden = false;
   }
 
-  function aimSwing(hero) {
+  function aimSwing(hero, preferBoss = false) {
     const pointer = pointerAttack || (attackRequest === true ? null : attackRequest);
     if (pointer) return Math.atan2(pointer.y - hero.y, pointer.x - hero.x);
     if (hero.moving) return hero.aim;
+    const boss = run.boss || run.midboss;
+    if (preferBoss && boss && Math.hypot(boss.x - hero.x, boss.y - hero.y) < 145) {
+      return Math.atan2(boss.y - hero.y, boss.x - hero.x);
+    }
     let target = null;
     let nearest = Infinity;
     for (const zombie of run.zombies) {
@@ -359,37 +408,13 @@
     }
   }
 
-  function gainXP(amount) {
-    const before = run.level;
-    run.xp += amount;
-    while (run.xp >= run.xpNeeded) {
-      run.xp -= run.xpNeeded;
-      run.level++;
-      run.xpNeeded = 42 + (run.level - 1) * 32 + Math.floor((run.level - 1) ** 2 * 3);
-    }
-    if (run.level === before) return;
-    run.maxHP = startingHP + (run.level - 1) * 6;
-    run.hp = Math.min(run.maxHP, run.hp + (run.level - before) * 24);
-    run.power = 24 + (run.level - 1) * 6;
-    run.speed = 91 + 111 * (run.level - 1) / (run.level + 15);
-    run.specialLabel = run.level >= 8 ? "天裂無双・極" : "天裂無双";
-    const nowUnlocked = unlocks.filter((skill) => skill.level > before && skill.level <= run.level);
-    const reward = nowUnlocked.length ? " / " + nowUnlocked.at(-1).name + " 解放" : "";
-    announce("Lv." + run.level + reward, "level", 1.75);
-    run.popups.push({ x: run.hero.x, y: run.hero.y - 36, life: 1.06, text: "LEVEL " + run.level + " UP", color: "#f8ed93" });
-    effect("level");
-  }
-
-  function award(ordinary, archers, bosses, kind) {
-    const defeated = ordinary + archers + bosses;
+  function award(defeated, points, xp) {
     const before = run.kills;
     run.kills += defeated;
-    run.score += ordinary * 100 + archers * 250 + bosses * 6500 + (defeated - 1) * 25;
-    const hordeXP = ordinary * (kind === "ultimate" ? .14 : .30);
-    gainXP(hordeXP + archers * 5 + bosses * 85);
-    if (kind !== "ultimate") run.specialIn = Math.max(0, run.specialIn - defeated * .012);
+    run.score += points + (defeated - 1) * 25;
+    run.xp += xp;
     const { x, y, aim } = run.hero;
-    if ((Math.floor(before / 130) < Math.floor(run.kills / 130) || bosses) && run.items.length < 4) {
+    if (Math.floor(before / 130) < Math.floor(run.kills / 130) && run.items.length < 4) {
       run.items.push({ x: limit(x + Math.cos(aim) * 43, 22, width - 22), y: limit(y + Math.sin(aim) * 43, 55, height - 23) });
     }
     run.popups.push({ x, y: y - 24, life: .85, text: countText(defeated) + " K.O.", color: "#efffb0" });
@@ -397,10 +422,14 @@
     syncHUD();
   }
 
+  function isBoss(enemy) {
+    return enemy.kind === "boss" || enemy.kind === "midboss";
+  }
+
   function strike(kind, power, intersects) {
-    let ordinary = 0;
-    let archers = 0;
-    let bosses = 0;
+    let defeated = 0;
+    let points = 0;
+    let xp = 0;
     let landed = false;
     let kept = 0;
     const zombies = run.zombies;
@@ -414,32 +443,38 @@
       }
       landed = true;
       enemy.hp -= power;
+      const heavy = isBoss(enemy);
       if (enemy.hp > 0) {
-        enemy.stun = .14;
+        enemy.flash = .14;
+        if (!heavy) enemy.stun = .14;
         zombies[kept++] = enemy;
-        spray(enemy.x, enemy.y - 14, ["#ffd3a3", "#ff8096", "#e9ff9d"], 9, Math.atan2(dy, dx));
+        if (heavy || enemy.kind === "shield") spray(enemy.x, enemy.y - 10, ["#ffd3a3", "#ff8096", "#e9ff9d"], 5, Math.atan2(dy, dx));
         continue;
       }
 
-      if (enemy.kind === "boss") {
-        bosses++;
-        run.boss = null;
-        run.bossAt = Math.max(run.bossAt, run.time + 10);
-        announce("装甲巨人 撃破", "boss", 1.85);
-      } else if (enemy.kind === "archer") {
-        archers++;
-        run.archers--;
-      } else {
-        ordinary++;
+      defeated++;
+      points += enemy.reward;
+      xp += enemy.kind === "walker" ? (kind === "ultimate" ? .14 : .30) : enemy.xp;
+      if (heavy) {
+        if (enemy.kind === "boss") {
+          run.boss = null;
+          run.bossAt = Math.max(run.bossAt, run.time + 41);
+        } else {
+          run.midboss = null;
+          run.midbossAt = Math.max(run.midbossAt, run.time + 17);
+        }
+        announce(enemy.name + " 撃破", "boss", 2.2);
+        if (run.items.length < 4) run.items.push({ x: limit(enemy.x, 22, width - 22), y: limit(enemy.y, 55, height - 23) });
+      } else if (enemy.kind !== "walker") {
+        run.enemyCounts[enemy.kind]--;
       }
-      const sample = (ordinary + archers + bosses) % (kind === "ultimate" ? 13 : 5);
-      if (sample !== 1 || enemy.x < -4 || enemy.x > width + 4 || enemy.y < 25 || enemy.y > height + 4) continue;
-      spray(enemy.x, enemy.y - 6, ["#e4ff9d", "#99b85b", "#b178a7", "#ffbc81"], 7, Math.atan2(dy, dx));
+      const sample = defeated % (kind === "ultimate" ? 13 : 5);
+      if ((!heavy && sample !== 1) || enemy.x < -4 || enemy.x > width + 4 || enemy.y < 25 || enemy.y > height + 4) continue;
+      spray(enemy.x, enemy.y - 6, ["#e4ff9d", "#99b85b", "#b178a7", "#ffbc81"], heavy ? 22 : 7, Math.atan2(dy, dx));
       if (run.marks.length < 117) run.marks.push({ x: enemy.x, y: enemy.y, life: 1.7, size: 2 + Math.random() * 4 });
     }
     zombies.length = kept;
-    const defeated = ordinary + archers + bosses;
-    if (defeated) award(ordinary, archers, bosses, kind);
+    if (defeated) award(defeated, points, xp);
     if (landed) {
       run.shake = Math.max(run.shake, Math.min(4.1, 1.5 + .44 * Math.sqrt(defeated)));
       if (!reduceMotion) run.hitStop = kind === "ultimate" ? .036 : .015;
@@ -453,22 +488,22 @@
     const angle = aimSwing(hero);
     const aimX = Math.cos(angle);
     const aimY = Math.sin(angle);
-    const radius = 64 + 23 * (run.level - 1) / (run.level + 7);
+    const radius = 50 + 11 * (run.level - 1) / (run.level + 8);
     const whirlwind = run.level >= 2 && ++run.swings % 3 === 0;
     const flyingBlade = whirlwind && run.level >= 3;
-    const reach = whirlwind ? radius * 1.24 : radius;
+    const reach = whirlwind ? radius * 1.20 : radius;
     const arc = { kind: whirlwind ? "spin" : "arc", x: hero.x, y: hero.y - 5, angle, radius: reach, life: .20, total: .20, landed: false };
     if (flyingBlade) {
-      run.effects.push({ kind: "blade", x: hero.x, y: hero.y - 5, angle, reach: radius + 118, life: .34, total: .34 });
+      run.effects.push({ kind: "blade", x: hero.x, y: hero.y - 5, angle, reach: radius + 96, life: .32, total: .32 });
     }
     run.effects.push(arc);
-    hero.attackIn = .29 - .13 * (run.level - 1) / (run.level + 10);
+    hero.attackIn = .29 - .11 * (run.level - 1) / (run.level + 10);
     hero.face = aimX < 0 ? -1 : 1;
-    arc.landed = strike("swing", run.power * (whirlwind ? 1.45 : 1), (dx, dy, squared) => {
-      if (squared <= 400 || (whirlwind && squared <= reach * reach)) return true;
+    arc.landed = strike("swing", run.power * (whirlwind ? 1.47 : 1), (dx, dy, squared) => {
+      if (squared <= 169 || (whirlwind && squared <= reach * reach)) return true;
       const forward = aimX * dx + aimY * dy;
       if (squared <= reach * reach && forward >= swingThreshold * Math.sqrt(squared)) return true;
-      return flyingBlade && forward >= 0 && forward < radius + 118 && Math.abs(aimX * dy - aimY * dx) < 23;
+      return flyingBlade && forward >= 0 && forward < radius + 96 && Math.abs(aimX * dy - aimY * dx) < 18;
     });
   }
 
@@ -476,18 +511,64 @@
     if (mode !== "playing" || run.specialIn > 0) return;
     const hero = run.hero;
     const empowered = run.level >= 8;
-    const name = run.specialLabel;
-    run.specialIn = empowered ? 7.0 : 8.5;
+    run.specialIn = ultimateCooldown;
     hero.protectedFor = Math.max(hero.protectedFor, 1.35);
     run.arrows.length = 0;
     run.effects.push({ kind: "ultimate", x: hero.x, y: hero.y, life: .63, total: .63, empowered });
-    announce(name, "ultimate", 1.65);
+    announce(run.specialLabel, "ultimate", 1.65);
     strike("ultimate", 195 + run.power * (empowered ? 4.2 : 2.5), (dx, dy, squared, enemy) => {
       const padding = empowered ? 45 : 3;
       return enemy.x >= -padding && enemy.x <= width + padding && enemy.y >= -padding && enemy.y <= height + padding;
     });
     run.shake = Math.max(run.shake, 6);
     effect("ultimate");
+    syncHUD();
+  }
+
+  function castRoleSkill() {
+    if (mode !== "playing" || run.roleIn > 0) return;
+    const hero = run.hero;
+    const role = run.role;
+    const angle = aimSwing(hero, true);
+    const vx = Math.cos(angle);
+    const vy = Math.sin(angle);
+    const basePower = (42 + run.power * 4.6) * run.skillBoost;
+    run.roleIn = role.cooldown;
+    hero.face = vx < 0 ? -1 : 1;
+
+    if (role.id === "guard") {
+      hero.protectedFor = Math.max(hero.protectedFor, 2.7);
+      run.hp = Math.min(run.maxHP, run.hp + 31);
+      run.effects.push({ kind: "spin", x: hero.x, y: hero.y - 4, radius: 63, life: .36, total: .36, color: role.tint });
+      strike("role", basePower, (dx, dy, squared) => squared <= 63 ** 2);
+    } else if (role.id === "storm") {
+      const boss = run.boss || run.midboss;
+      const targetDistance = boss ? Math.hypot(boss.x - hero.x, boss.y - hero.y) : Infinity;
+      const distance = targetDistance < 129 && !pointerAttack && !hero.moving ? targetDistance : 76;
+      const dx = limit(hero.x + vx * distance, 17, width - 17) - hero.x;
+      const dy = limit(hero.y + vy * distance, 46, height - 15) - hero.y;
+      run.effects.push({ kind: "storm", x: hero.x + dx, y: hero.y + dy, radius: 40, life: .41, total: .41, color: role.tint });
+      strike("role", basePower * 1.18, (x, y) => (x - dx) ** 2 + (y - dy) ** 2 <= 40 ** 2);
+    } else {
+      const scout = role.id === "scout";
+      const reach = scout ? 83 : 149;
+      run.effects.push({ kind: "blade", x: hero.x, y: hero.y - 5, angle, reach, life: .38, total: .38, color: role.tint });
+      strike("role", basePower * (scout ? .95 : 1.15), (dx, dy) => {
+        const front = dx * vx + dy * vy;
+        return front >= -12 && front <= reach && Math.abs(dx * vy - dy * vx) <= (scout ? 20 : 28);
+      });
+      if (scout) {
+        const oldX = hero.x;
+        const oldY = hero.y;
+        hero.x += vx * 76;
+        hero.y += vy * 76;
+        keepOnStreet(hero);
+        hero.protectedFor = Math.max(hero.protectedFor, .95);
+        spray(oldX, oldY - 5, ["#d7ffea", "#8df5d7", "#a6afff"], 26, angle + Math.PI);
+      }
+    }
+    announce(role.skill, "skill", .88);
+    effect("skill");
     syncHUD();
   }
 
@@ -506,7 +587,26 @@
     });
   }
 
+  const enemyTypes = {
+    walker: { name: "ゾンビ", hp: () => 13, speed: () => 24 + Math.random() * 20, reward: 100, xp: .30, hit: 2 },
+    rush: { name: "狂走兵", hp: () => 21, speed: () => 62 + Math.random() * 10, reward: 210, xp: 4, hit: 4 },
+    shield: { name: "盾兵", hp: (r) => Math.max(102, r.power * 3.05), speed: () => 22, reward: 450, xp: 12, hit: 5 },
+    archer: { name: "弓兵", hp: () => 29, speed: () => 29, reward: 250, xp: 5 },
+    mage: { name: "呪術師", hp: (r) => Math.max(58, r.power * 1.36), speed: () => 25, reward: 520, xp: 15 },
+    midboss: { name: "装甲巨人", hp: (r) => 890 + r.power * 2.5 + Math.min(850, r.time * 3.4), speed: () => 26, reward: 8500, xp: 120 },
+    boss: { name: "屍王", hp: (r) => 2540 + r.power * 11 + Math.min(1650, r.time * 2.9), speed: () => 33, reward: 26000, xp: 290 }
+  };
+  const enemySchedules = [
+    { kind: "rush", first: 1.3, interval: 1.15, max: 18 },
+    { kind: "archer", first: 2.1, interval: 1.45, max: 15 },
+    { kind: "shield", first: 4.2, interval: 1.9, max: 14 },
+    { kind: "mage", first: 8, interval: 3.5, max: 7 }
+  ];
+
   function spawnPoint(kind, visible) {
+    if (kind === "boss" || kind === "midboss") {
+      return { x: run.hero.x > width / 2 ? 23 : width - 23, y: limit(run.hero.y + 24, 89, height - 49) };
+    }
     if (visible) {
       let x = 13 + Math.random() * (width - 26);
       let y = 48 + Math.random() * (height - 64);
@@ -531,25 +631,28 @@
   function spawnZombie(kind, visible = false) {
     const { x, y } = spawnPoint(kind, visible);
     const phase = Math.random() * tau;
-    const lane = Math.random() ** .65 * 57;
-    const hp = kind === "boss" ? 355 + Math.min(875, run.time * 2.25) : kind === "archer" ? 26 : 13;
-    const enemy = { x, y, kind, hp, maxHP: hp, variant: Math.floor(Math.random() * zombieSprites.length),
-      phase, face: 1, laneX: Math.cos(phase) * lane, laneY: Math.sin(phase) * lane,
-      speed: kind === "boss" ? 24 : kind === "archer" ? 29 : 24 + Math.random() * 20,
-      wait: kind === "archer" ? .48 + Math.random() * 1.8 : .95, windup: 0,
-      stun: 0, aimX: 0, aimY: 0 };
+    const lane = Math.random() ** .65 * (kind === "walker" ? 57 : 17);
+    const type = enemyTypes[kind];
+    const hp = Math.round(type.hp(run));
+    const enemy = { x, y, kind, hp, maxHP: hp, name: type.name, reward: type.reward, xp: type.xp, hit: type.hit,
+      variant: Math.floor(Math.random() * zombieSprites.length), phase, face: 1,
+      laneX: Math.cos(phase) * lane, laneY: Math.sin(phase) * lane, speed: type.speed(),
+      wait: .75 + Math.random() * 1.15, windup: 0, warmup: 0, stun: 0, flash: 0,
+      aimX: 0, aimY: 0, targetX: 0, targetY: 0, pattern: 0, attack: "", enraged: false };
     if (run.zombies.length < crowdLimit) run.zombies.push(enemy);
     else if (kind !== "walker") {
       const replace = run.zombies.findIndex((actor) => actor.kind === "walker");
-      if (replace < 0) return;
+      if (replace < 0) return null;
       run.zombies[replace] = enemy;
     }
-    if (kind === "archer") run.archers++;
-    if (kind === "boss") {
-      run.boss = enemy;
-      announce("中ボス出現 / 装甲巨人", "boss", 2.1);
+    if (isBoss(enemy)) {
+      run[kind] = enemy;
+      announce((kind === "boss" ? "ボス戦 / " : "中ボス出現 / ") + type.name, "boss", 2.25);
       effect("boss");
+    } else if (kind !== "walker") {
+      run.enemyCounts[kind]++;
     }
+    return enemy;
   }
 
   function refillHorde(dt) {
@@ -558,13 +661,19 @@
     run.spawnCarry -= budget;
     const spawnCount = Math.min(crowdLimit - run.zombies.length, budget);
     for (let i = 0; i < spawnCount; i++) spawnZombie("walker");
-    if (run.time >= run.archerAt) {
-      run.archerAt = run.time + 1.20;
-      if (run.archers < 17) spawnZombie("archer");
+    for (const schedule of enemySchedules) {
+      const { kind, interval, max } = schedule;
+      if (run.time < run.enemyAt[kind]) continue;
+      run.enemyAt[kind] = run.time + interval;
+      if (run.enemyCounts[kind] < max) spawnZombie(kind);
     }
     if (run.time >= run.bossAt && !run.boss) {
-      run.bossAt = run.time + 31;
+      run.bossAt = run.time + 72;
       spawnZombie("boss");
+    }
+    if (run.time >= run.midbossAt && !run.boss && !run.midboss) {
+      run.midbossAt = run.time + 37;
+      spawnZombie("midboss");
     }
   }
 
@@ -585,47 +694,88 @@
     }
   }
 
+  function fireArrow(x, y, vx, vy, damage, kind = "arrow") {
+    if (run.arrows.length >= 90) return;
+    run.arrows.push({ x, y, dx: vx, dy: vy, damage, kind, life: kind === "orb" ? 3.1 : 2.6 });
+  }
+
+  function finishEnemyAttack(enemy) {
+    const hero = run.hero;
+    if (enemy.attack === "arrow") {
+      fireArrow(enemy.x, enemy.y - 5, enemy.aimX * 115, enemy.aimY * 115, 6);
+      if (run.time - run.lastArrowSound > .22) {
+        effect("arrow");
+        run.lastArrowSound = run.time;
+      }
+    } else if (enemy.attack === "burst") {
+      const bolts = enemy.enraged ? 18 : 12;
+      for (let i = 0; i < bolts; i++) {
+        const angle = i / bolts * tau + enemy.pattern * .22;
+        fireArrow(enemy.x + Math.cos(angle) * 14, enemy.y - 7 + Math.sin(angle) * 14, Math.cos(angle) * 101, Math.sin(angle) * 101, 12, "orb");
+      }
+      run.effects.push({ kind: "slam", x: enemy.x, y: enemy.y, radius: 64, life: .42, total: .42 });
+      effect("boss");
+    } else {
+      const radius = enemy.attack === "curse" ? 30 : enemy.attack === "crater" ? (enemy.enraged ? 57 : 46) : 53;
+      const damage = enemy.attack === "curse" ? 9 : enemy.attack === "crater" ? 25 : 16;
+      const x = enemy.targetX;
+      const y = enemy.targetY;
+      run.effects.push({ kind: enemy.attack === "curse" ? "storm" : "slam", x, y, radius, life: .35, total: .35, color: "#ff9eb5" });
+      if (Math.hypot(hero.x - x, hero.y - y) <= radius) hurt(damage);
+      if (enemy.attack !== "curse") effect("boss");
+    }
+    const cooldowns = { arrow: 2.5, curse: 3.4, burst: 2.05, crater: 1.85, slam: 1.75 };
+    enemy.wait = cooldowns[enemy.attack] + Math.random() * .27 - (enemy.enraged ? .38 : 0);
+  }
+
   function updateSpecialEnemy(enemy, dx, dy, dt) {
     const distance = Math.hypot(dx, dy) || 1;
     const moveX = dx / distance;
     const moveY = dy / distance;
-    const archer = enemy.kind === "archer";
+    const major = enemy.kind === "boss";
+    const ranged = enemy.kind === "archer" || enemy.kind === "mage";
     if (Math.abs(dx) > 1) enemy.face = Math.sign(dx);
-    if (enemy.stun > 0) {
+    if (major && !enemy.enraged && enemy.hp <= enemy.maxHP * .5) {
+      enemy.enraged = true;
+      announce("屍王 / 狂乱", "boss", 1.5);
+      effect("boss");
+    }
+    if (enemy.stun > 0 && !isBoss(enemy)) {
       enemy.stun -= dt;
       return;
     }
-    enemy.wait -= dt;
     if (enemy.windup > 0) {
       enemy.windup -= dt;
-      if (enemy.windup > 0) return;
-      if (archer) {
-        if (run.arrows.length < 65) {
-          run.arrows.push({ x: enemy.x, y: enemy.y - 5, dx: enemy.aimX * 115, dy: enemy.aimY * 115, life: 2.6 });
-          if (run.time - run.lastArrowSound > .22) {
-            effect("arrow");
-            run.lastArrowSound = run.time;
-          }
-        }
-        enemy.wait = 2.6 + Math.random() * .9;
-      } else {
-        run.effects.push({ kind: "slam", x: enemy.x, y: enemy.y, radius: 54, life: .36, total: .36 });
-        if (distance <= 54) hurt(13);
-        enemy.wait = 2.05;
-      }
+      if (enemy.windup <= 0) finishEnemyAttack(enemy);
       return;
     }
-    if (enemy.wait <= 0 && distance < (archer ? 166 : 62)) {
-      enemy.windup = archer ? .5 : .88;
+    enemy.wait -= dt;
+    const range = ranged ? 159 : major ? 128 : 64;
+    if (enemy.wait <= 0 && distance < range) {
+      if (major) {
+        enemy.attack = enemy.pattern++ % 2 === 0 ? "crater" : "burst";
+        enemy.warmup = enemy.enraged ? .62 : 1.03;
+      } else if (enemy.kind === "midboss") {
+        enemy.attack = "slam";
+        enemy.warmup = .87;
+      } else {
+        enemy.attack = enemy.kind === "mage" ? "curse" : "arrow";
+        enemy.warmup = enemy.attack === "curse" ? .91 : .51;
+      }
+      enemy.windup = enemy.warmup;
       enemy.aimX = moveX;
       enemy.aimY = moveY;
+      const targeted = enemy.attack === "crater" || enemy.attack === "curse";
+      enemy.targetX = targeted ? run.hero.x : enemy.x;
+      enemy.targetY = targeted ? run.hero.y : enemy.y;
       return;
     }
-    const forward = archer ? (distance < 74 ? -.85 : distance > 111 ? 1 : .11) : 1;
-    const sidestep = archer ? Math.sin(enemy.phase) * .24 : 0;
-    enemy.x += (moveX * forward - moveY * sidestep) * enemy.speed * dt;
-    enemy.y += (moveY * forward + moveX * sidestep) * enemy.speed * dt;
-    if (!archer && distance < 16) hurt(6);
+    const forward = ranged ? (distance < 72 ? -.88 : distance > 107 ? 1 : .08) : distance < 17 ? .20 : 1;
+    const shift = ranged ? Math.sin(enemy.phase) * .26 : 0;
+    const speed = enemy.enraged ? enemy.speed * 1.30 : enemy.speed;
+    enemy.x += (moveX * forward - moveY * shift) * speed * dt;
+    enemy.y += (moveY * forward + moveX * shift) * speed * dt;
+    if (!ranged && distance < 16) hurt(major ? 10 : 7);
   }
 
   function updateZombies(dt) {
@@ -640,12 +790,17 @@
     for (const enemy of run.zombies) {
       const dx = hero.x - enemy.x;
       const dy = hero.y - enemy.y;
-      if (enemy.kind !== "walker") {
+      if (enemy.flash > 0) enemy.flash -= dt;
+      if (enemy.hit === undefined) {
         updateSpecialEnemy(enemy, dx, dy, dt);
         continue;
       }
+      if (enemy.stun > 0) {
+        enemy.stun -= dt;
+        continue;
+      }
       const squared = dx * dx + dy * dy;
-      if (squared < 85) hurt(2);
+      if (squared < (enemy.kind === "walker" ? 85 : 115)) hurt(enemy.hit);
       const tx = dx + enemy.laneX;
       const ty = dy + enemy.laneY;
       const distance = Math.sqrt(tx * tx + ty * ty) || 1;
@@ -669,7 +824,7 @@
       if (arrow.life <= 0 || arrow.x < -12 || arrow.x > width + 12 || arrow.y < 13 || arrow.y > height + 12) continue;
       const dx = hero.x - arrow.x;
       const dy = hero.y - 5 - arrow.y;
-      if (dx * dx + dy * dy < 65) hurt(6);
+      if (dx * dx + dy * dy < (arrow.kind === "orb" ? 112 : 65)) hurt(arrow.damage);
       else run.arrows[kept++] = arrow;
     }
     run.arrows.length = kept;
@@ -696,6 +851,7 @@
     }
     run.time += dt;
     run.specialIn = Math.max(0, run.specialIn - dt);
+    run.roleIn = Math.max(0, run.roleIn - dt);
     const hero = run.hero;
     hero.attackIn -= dt;
     hero.dashIn -= dt;
@@ -735,6 +891,10 @@
       specialRequested = false;
       castUltimate();
     }
+    if (roleRequested) {
+      roleRequested = false;
+      castRoleSkill();
+    }
     if (hero.attackIn <= 0 && (attackRequest || pressed("Space") || pointerAttack)) {
       swing();
       attackRequest = null;
@@ -757,6 +917,7 @@
       run.hudIn = .12;
       syncHUD();
     }
+    checkUpgrades();
   }
 
   function makeSprite(rows, colors) {
@@ -774,7 +935,7 @@
     return sprite;
   }
 
-  const heroSprite = makeSprite([
+  const heroRows = [
     "......KKKK......",
     "....KKHHHK......",
     "...KHHHHHHKK....",
@@ -797,8 +958,11 @@
     ".KSSK..KSSK.....",
     ".KLLKK.KLLKK....",
     ".KKKKK.KKKKK...."
-  ], { K: "#181222", H: "#4b3a5c", F: "#ffe0ac", S: "#ad6c69", E: "#252032",
-    R: "#fc694e", T: "#f3a36a", L: "#52446f", P: "#302640", B: "#b394c7", Y: "#d6b980", C: "#751e3e" });
+  ];
+  const heroSprites = Object.fromEntries(roles.map((role) => [role.id, makeSprite(heroRows, {
+    K: "#181222", H: "#4b3a5c", F: "#ffe0ac", S: "#ad6c69", E: "#252032",
+    R: role.cape, T: role.tint, L: role.armor, P: "#302640", B: "#b394c7", Y: "#d6b980", C: "#751e3e"
+  })]));
 
   const zombieRows = [
     ".....KKKK......",
@@ -841,7 +1005,7 @@
     ctx.restore();
   }
 
-  function sword(x, y, face, scale) {
+  function sword(x, y, face, scale, color = "#f6fbf4") {
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
     ctx.scale(face * scale, scale);
@@ -850,7 +1014,7 @@
     ctx.fillRect(4, -11, 19, 5);
     ctx.fillStyle = "#d8e3ed";
     ctx.fillRect(10, -10, 13, 3);
-    ctx.fillStyle = "#f6fbf4";
+    ctx.fillStyle = color;
     ctx.fillRect(11, -10, 12, 1);
     ctx.fillStyle = "#e8a765";
     ctx.fillRect(8, -12, 2, 7);
@@ -954,6 +1118,54 @@
   ], { K: "#2f1836", L: "#563154", P: "#8b4568", R: "#bb6382", D: "#969066", Y: "#ffff98",
     B: "#593f57", S: "#b2a875" });
 
+  const majorSprite = makeSprite([
+    "CC....................CC",
+    ".CC..................CC.",
+    ".CCH..HH.CCCCCC.HH..HCC.",
+    "..CHHHHHHCHHCHHHHHHHHC..",
+    "..RRRARHHHACHAAARRRRR...",
+    ".RRAARRAAYYYYYYAARRARR..",
+    ".RARRRAAACCKKCCAAARRARR.",
+    ".CRRRAAKKYKKKYKKAARRRRC.",
+    "..CRRRAKKKKYKKKARRRRC...",
+    "...CRAAARRRRAAAAARCC...",
+    ".HCCARRRCARRACRRARACCH.",
+    "CCRARRCRRRAARRRCRRARRCC",
+    "CRRRCCHHARRRRHHCARRRRRC",
+    "CRRCARRRARRRRARRRACRRRC",
+    "CRCCARRARRRARRARRACCRRC",
+    ".CRRRCCARRARRACCRRRRC..",
+    ".CRRRC.CRRRRRRC.CRRRRC.",
+    "..CCC.CCRARARCC.CCC....",
+    ".....CCAARARACC........",
+    ".....CRRACCCARRC.......",
+    "....CRRRC...CRRRC......",
+    "....CRAACC.CCAARC......",
+    "...CRRRRRC.CRRRRRC.....",
+    "...CAAAACC.CCAAAAC.....",
+    "...CCCCCCC.CCCCCCC....."
+  ], { C: "#2c1732", R: "#bd496d", A: "#923057", H: "#f69a6c", Y: "#ffed91", K: "#462341" });
+
+  const shieldSprite = makeSprite([
+    "....KKKKKK.......",
+    "...KGGGGGGK......",
+    "...KGDEEEGK......",
+    "....KGDDDK.......",
+    ".....KKKK........",
+    "...KKLLLKKABAAA..",
+    "..KLLHHHHKAKKHHH.",
+    "..KHHLHHHKAKLHLK.",
+    "..KHLHLHLKALHLHK.",
+    "..KHLKLHLKAKLHLK.",
+    "...KHHHHLKALHLHK.",
+    "...KLLLLHKAKLHLK.",
+    "....KPPPKKAAHHAA.",
+    "...KPPKPPKKAAA...",
+    "...KLLKLLLK.K....",
+    "...KKKKKKKK......"
+  ], { K: "#2b2035", G: "#8d9d60", D: "#687750", E: "#f9e5a1", L: "#656586",
+    H: "#927eab", A: "#ddb079", B: "#fff0aa", P: "#4f405d" });
+
   function spritePair(sprite, scale) {
     const w = Math.round(sprite.width * scale);
     const h = Math.round(sprite.height * scale);
@@ -974,7 +1186,16 @@
 
   const hordeSprites = zombieSprites.map((sprite) => spritePair(sprite, .64));
   const archerPair = spritePair(archerSprite, .93);
-  const bossPair = spritePair(bossSprite, 1.77);
+  const enemyPairs = {
+    archer: archerPair,
+    midboss: spritePair(bossSprite, 1.83),
+    boss: spritePair(majorSprite, 2.03),
+    shield: spritePair(shieldSprite, 1.02),
+    rush: spritePair(makeSprite(zombieRows, { K: "#241629", H: "#d28e79", G: "#a26062", D: "#74454f",
+      E: "#ffe89a", L: "#703343", T: "#b66964", P: "#4a2d48" }), .82),
+    mage: spritePair(makeSprite(zombieRows, { K: "#191733", H: "#95a8e3", G: "#696aab", D: "#555680",
+      E: "#f1d4ff", L: "#53478e", T: "#946eca", P: "#39315f" }), 1.07)
+  };
   const depthBuckets = Array.from({ length: height + 23 }, () => []);
   const backdrop = document.createElement("canvas");
   backdrop.width = width;
@@ -991,7 +1212,7 @@
   if (background.complete) bakeBackdrop();
 
   function drawEnemy(enemy, tick) {
-    const pair = enemy.kind === "walker" ? hordeSprites[enemy.variant] : enemy.kind === "archer" ? archerPair : bossPair;
+    const pair = enemy.kind === "walker" ? hordeSprites[enemy.variant] : enemyPairs[enemy.kind];
     const tile = pair[enemy.face < 0 ? 1 : 0];
     const bob = reduceMotion ? 0 : ((tick + Math.floor(enemy.phase * 5)) & 3) < 2 ? 1 : 0;
     const x = Math.round(enemy.x - tile.width / 2);
@@ -1001,10 +1222,16 @@
       ctx.fillStyle = "#fff0a2";
       ctx.fillRect(Math.round(enemy.x + enemy.aimX * 8 - 1), Math.round(enemy.y + enemy.aimY * 8 - 7), 3, 3);
     }
-    if (enemy.kind === "boss" && enemy.stun > 0) {
+    if (enemy.flash > 0 && (isBoss(enemy) || enemy.kind === "shield")) {
       ctx.fillStyle = "#fffaad";
       ctx.fillRect(x + 5, y + 11, 4, 2);
       ctx.fillRect(x + tile.width - 6, y + 9, 3, 2);
+    }
+    if (enemy.kind === "midboss" && run.boss && enemy.hp < enemy.maxHP) {
+      ctx.fillStyle = "#281421";
+      ctx.fillRect(x + 2, y - 3, tile.width - 4, 3);
+      ctx.fillStyle = "#ff9eab";
+      ctx.fillRect(x + 2, y - 3, Math.ceil((tile.width - 4) * enemy.hp / enemy.maxHP), 2);
     }
   }
 
@@ -1026,7 +1253,7 @@
       ctx.save();
       ctx.globalAlpha = .94 * (1 - progress);
       const radius = visual.radius * (.7 + progress * .3);
-      drawRing(visual.x, visual.y, radius, "#dfff8a", 6);
+      drawRing(visual.x, visual.y, radius, visual.color || "#dfff8a", 6);
       drawRing(visual.x, visual.y, radius - 7, "#b2f451", 2);
       drawRing(visual.x, visual.y, radius + 4, "#f8ffdc", 1);
       ctx.restore();
@@ -1038,7 +1265,7 @@
       ctx.rotate(visual.angle);
       const forward = visual.reach * (.24 + progress * .76);
       ctx.globalAlpha = .86 * (1 - progress);
-      ctx.fillStyle = "#a2ce5c";
+      ctx.fillStyle = visual.color || "#a2ce5c";
       ctx.beginPath();
       ctx.moveTo(2, 0);
       ctx.lineTo(forward - 7, -11);
@@ -1048,6 +1275,23 @@
       ctx.fill();
       ctx.fillStyle = "#f5ffd4";
       ctx.fillRect(12, -1, Math.max(1, forward - 7), 2);
+      ctx.restore();
+      return;
+    }
+    if (visual.kind === "storm") {
+      ctx.save();
+      ctx.globalAlpha = .93 * (1 - progress);
+      drawRing(visual.x, visual.y, visual.radius * (.55 + progress * .45), visual.color, 3);
+      ctx.strokeStyle = visual.color;
+      ctx.lineWidth = 4;
+      for (const offset of [-14, 0, 14]) {
+        ctx.beginPath();
+        ctx.moveTo(visual.x + offset - 8, visual.y - 62);
+        ctx.lineTo(visual.x + offset + 6, visual.y - 42);
+        ctx.lineTo(visual.x + offset - 4, visual.y - 31);
+        ctx.lineTo(visual.x + offset, visual.y);
+        ctx.stroke();
+      }
       ctx.restore();
       return;
     }
@@ -1087,30 +1331,36 @@
     ctx.restore();
   }
 
-  function drawBossWarning() {
-    const boss = run.boss;
-    if (!boss || boss.windup <= 0) return;
-    ctx.fillStyle = "#ff71482e";
-    ctx.beginPath();
-    ctx.arc(boss.x, boss.y, 54, 0, tau);
-    ctx.fill();
-    drawRing(boss.x, boss.y, 54, "#ff9b67", 1);
-    drawRing(boss.x, boss.y, 54 * (1 - boss.windup / .88), "#ffd396", 2);
+  function drawEnemyWarnings() {
+    for (const enemy of run.zombies) {
+      if (enemy.windup <= 0 || enemy.attack === "arrow") continue;
+      const radius = enemy.attack === "curse" ? 30 : enemy.attack === "crater" ? (enemy.enraged ? 57 : 46) : 54;
+      const color = enemy.attack === "curse" ? "#e9aaff" : "#ff9b67";
+      const { targetX: x, targetY: y } = enemy;
+      const progress = 1 - enemy.windup / enemy.warmup;
+      ctx.fillStyle = enemy.attack === "curse" ? "#ca87fc32" : "#ff714831";
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, tau);
+      ctx.fill();
+      drawRing(x, y, radius, color, 1.25);
+      drawRing(x, y, radius * progress, color, 2);
+    }
   }
 
   function drawHero(hero) {
     const x = Math.round(hero.x);
     const y = Math.round(hero.y);
     const bob = reduceMotion ? 0 : Number(Math.sin(run.time * (hero.moving ? 17 : 4)) > .1);
+    const sprite = heroSprites[run.role.id];
     drawRing(x, y - 2, 12, "#10151ad0", 3);
-    drawRing(x, y - 2, 11, run.specialIn <= 0 ? "#dbff9a" : "#b9dbac", 1.25);
+    drawRing(x, y - 2, 11, run.role.tint, 1.25);
     if (hero.dashFor > 0 && !reduceMotion) {
       ctx.globalAlpha = .25;
-      drawSprite(heroSprite, hero.x - hero.dx * 11, hero.y - hero.dy * 11, hero.face, 1, bob);
+      drawSprite(sprite, hero.x - hero.dx * 11, hero.y - hero.dy * 11, hero.face, 1, bob);
       ctx.globalAlpha = 1;
     }
-    drawSprite(heroSprite, hero.x, hero.y, hero.face, 1.15, bob);
-    sword(hero.x, hero.y - 1, hero.face, 1.1);
+    drawSprite(sprite, hero.x, hero.y, hero.face, 1.15, bob);
+    sword(hero.x, hero.y - 1, hero.face, 1.1, run.role.tint);
     ctx.fillStyle = "#d8ff8e";
     ctx.fillRect(x - 2, y - 30 - bob, 5, 2);
     ctx.fillRect(x, y - 28 - bob, 1, 1);
@@ -1137,7 +1387,7 @@
     for (const enemy of preview) drawEnemy(enemy, tick);
     drawKit({ x: 321, y: 210 }, reduceMotion ? 0 : time);
     drawKit({ x: 121, y: 158 }, reduceMotion ? 0 : time);
-    drawSprite(heroSprite, width / 2, 85, 1, 1.9, 0);
+    drawSprite(heroSprites[roles[roleIndex].id], width / 2, 85, 1, 1.9, 0);
     sword(width / 2, 71, 1, 1.9);
   }
 
@@ -1145,7 +1395,7 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
     drawBackground();
-    if (mode === "ready") {
+    if (mode === "ready" || (mode === "selecting" && pickerOrigin === "ready")) {
       renderPreview(time);
       return;
     }
@@ -1157,7 +1407,6 @@
       ctx.fillStyle = "rgba(94,46,79," + Math.min(.49, mark.life * .4) + ")";
       ctx.fillRect(Math.round(mark.x - mark.size), Math.round(mark.y - 1), Math.round(mark.size * 2), 3);
     }
-    drawBossWarning();
 
     const tick = Math.floor(run.time * 15);
     for (const bucket of depthBuckets) bucket.length = 0;
@@ -1168,8 +1417,15 @@
     for (const bucket of depthBuckets) {
       for (const enemy of bucket) drawEnemy(enemy, tick);
     }
+    drawEnemyWarnings();
     for (const item of run.items) drawKit(item, reduceMotion ? 0 : run.time);
     for (const arrow of run.arrows) {
+      if (arrow.kind === "orb") {
+        drawRing(arrow.x, arrow.y, 3.5, "#ff8f92", 2);
+        ctx.fillStyle = "#ffdf9d";
+        ctx.fillRect(Math.round(arrow.x) - 1, Math.round(arrow.y) - 1, 3, 3);
+        continue;
+      }
       ctx.beginPath();
       ctx.moveTo(Math.round(arrow.x), Math.round(arrow.y));
       ctx.lineTo(Math.round(arrow.x - arrow.dx * .07), Math.round(arrow.y - arrow.dy * .07));
@@ -1211,13 +1467,141 @@
       y: (event.clientY - rect.top) * height / rect.height };
   }
 
-  startButton.addEventListener("click", () => enterBattle(mode !== "paused"));
+  function choiceCard(option, index, className) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "choice-card " + className;
+    const key = document.createElement("span");
+    key.className = "choice-key";
+    key.setAttribute("aria-hidden", "true");
+    key.textContent = String(index + 1);
+    const title = document.createElement("strong");
+    title.textContent = option.name;
+    const description = document.createElement("small");
+    description.textContent = option.description;
+    button.append(key, title, description);
+    return button;
+  }
+
+  const roleCards = roles.map((role, index) => {
+    const card = choiceCard(role, index, "role-card");
+    card.style.setProperty("--choice-tint", role.tint);
+    const portrait = document.createElement("canvas");
+    portrait.width = 24;
+    portrait.height = 28;
+    portrait.setAttribute("aria-hidden", "true");
+    const paint = portrait.getContext("2d");
+    paint.imageSmoothingEnabled = false;
+    paint.drawImage(heroSprites[role.id], 2, 3, 18, 23);
+    const skill = document.createElement("small");
+    skill.className = "choice-skill";
+    skill.textContent = role.skill;
+    const stats = document.createElement("small");
+    stats.className = "role-numbers";
+    stats.textContent = "HP " + role.hp + " / ATK " + role.power + " / SPD " + role.speed;
+    card.prepend(portrait);
+    card.querySelector("strong").after(skill);
+    card.append(stats);
+    card.addEventListener("click", () => selectRole(index));
+    byId("role-options").append(card);
+    return card;
+  });
+
+  const upgradeCards = upgrades.map((option, index) => {
+    const card = choiceCard(option, index, "upgrade-card");
+    card.addEventListener("click", () => chooseUpgrade(index));
+    byId("upgrade-options").append(card);
+    return card;
+  });
+
+  function selectRole(index) {
+    roleIndex = index;
+    roleCards.forEach((card, cardIndex) => card.setAttribute("aria-pressed", cardIndex === index));
+  }
+
+  function showRolePicker() {
+    if (mode !== "ready" && mode !== "paused") return;
+    pickerOrigin = mode;
+    clearInputs();
+    mode = "selecting";
+    selectRole(roleIndex);
+    roleDialog.showModal();
+    roleCards[roleIndex].focus({ preventScroll: true });
+  }
+
+  function cancelRolePicker() {
+    if (mode !== "selecting") return;
+    roleDialog.close();
+    mode = pickerOrigin;
+    if (run.role) selectRole(roles.indexOf(run.role));
+    if (mode === "ready") startButton.focus({ preventScroll: true });
+  }
+
+  function setUpgradeTitle() {
+    byId("upgrade-title").textContent = "Lv." + (run.level + 1) + " の強化を選択";
+    upgradeCards[0].focus({ preventScroll: true });
+  }
+
+  function checkUpgrades() {
+    if (run.xp < run.xpNeeded || mode !== "playing") return;
+    clearInputs();
+    mode = "upgrading";
+    pauseButton.hidden = true;
+    touchControls.hidden = true;
+    fields.status.textContent = "レベルアップ・強化選択中";
+    upgradeDialog.showModal();
+    setUpgradeTitle();
+    effect("level");
+    syncHUD();
+  }
+
+  function chooseUpgrade(index) {
+    if (mode !== "upgrading") return;
+    clearInputs();
+    run.xp -= run.xpNeeded;
+    run.level++;
+    run.xpNeeded = 42 + (run.level - 1) * 32 + Math.floor((run.level - 1) ** 2 * 3);
+    const choice = upgrades[index];
+    choice.apply(run);
+    run.specialLabel = run.level >= 8 ? "天裂無双・極" : "天裂無双";
+    const unlocked = unlocks.find((skill) => skill.level === run.level);
+    announce("Lv." + run.level + " / " + (unlocked ? unlocked.name + " 解放" : choice.name), "level", 1.65);
+    run.popups.push({ x: run.hero.x, y: run.hero.y - 35, life: 1, text: "LEVEL " + run.level + " UP", color: "#f8ed93" });
+    syncHUD();
+    if (run.xp >= run.xpNeeded) {
+      setUpgradeTitle();
+      return;
+    }
+    upgradeDialog.close();
+    enterBattle(false);
+  }
+
+  startButton.addEventListener("click", () => {
+    if (mode === "paused") enterBattle(false);
+    else showRolePicker();
+  });
   pauseButton.addEventListener("click", pauseBattle);
-  byId("restart").addEventListener("click", () => enterBattle(true));
+  byId("restart").addEventListener("click", showRolePicker);
+  byId("role-cancel").addEventListener("click", cancelRolePicker);
+  byId("deploy").addEventListener("click", () => {
+    if (mode !== "selecting") return;
+    roleDialog.close();
+    enterBattle(true);
+  });
+  roleDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    cancelRolePicker();
+  });
+  upgradeDialog.addEventListener("cancel", (event) => event.preventDefault());
   specialButton.addEventListener("click", (event) => {
     if (mode !== "playing") return;
     specialRequested = true;
     if (event.detail > 0) specialButton.blur();
+  });
+  roleButton.addEventListener("click", (event) => {
+    if (mode !== "playing") return;
+    roleRequested = true;
+    if (event.detail > 0) roleButton.blur();
   });
   soundButton.addEventListener("click", () => {
     soundEnabled = !soundEnabled;
@@ -1242,6 +1626,18 @@
 
   window.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (mode === "selecting" || mode === "upgrading") {
+      const index = choiceKeys.indexOf(event.code);
+      if (index >= 0 && !event.repeat) {
+        event.preventDefault();
+        if (mode === "upgrading") chooseUpgrade(index);
+        else {
+          selectRole(index);
+          roleCards[index].focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
     if (event.code === "Escape" && !event.repeat) {
       if (document.fullscreenElement) return;
       if (mode === "playing") pauseBattle();
@@ -1250,16 +1646,19 @@
     }
     if (event.code === "Enter" && !event.repeat && mode !== "playing" && !event.target.closest?.("button")) {
       event.preventDefault();
-      enterBattle(mode !== "paused");
+      if (mode === "paused") enterBattle(false);
+      else showRolePicker();
       return;
     }
     if (mode !== "playing" || !keyMap.has(event.code)) return;
     if (event.code === "Space" && event.target.closest?.(".tools, .pause, .special-control")) return;
     event.preventDefault();
+    if (event.repeat && !keys.has(event.code)) return;
     keys.add(event.code);
     if (!event.repeat && event.code === "Space") attackRequest = true;
     if (!event.repeat && event.code.startsWith("Shift")) dashRequested = true;
     if (!event.repeat && event.code === "KeyF") specialRequested = true;
+    if (!event.repeat && event.code === "KeyE") roleRequested = true;
   });
   window.addEventListener("keyup", (event) => keys.delete(event.code));
   const suspend = () => {
@@ -1296,6 +1695,7 @@
       if (key === "Space") attackRequest = true;
       if (key === "ShiftLeft") dashRequested = true;
       if (key === "KeyF") specialRequested = true;
+      if (key === "KeyE") roleRequested = true;
       button.classList.add("is-held");
     });
     const release = (event) => {
@@ -1317,9 +1717,9 @@
   }
 
   run = freshRun();
+  selectRole(roleIndex);
   syncHUD();
   syncSound();
   render(0);
   requestAnimationFrame(frame);
 })();
-

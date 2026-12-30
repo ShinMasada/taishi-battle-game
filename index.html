@@ -65,15 +65,18 @@
             <button class="pause" id="pause" type="button" aria-label="一時停止" title="一時停止 (Esc)" hidden><span aria-hidden="true">Ⅱ</span></button>
           </div>
           <p class="combat-callout" id="combat-callout" role="status" hidden></p>
-          <div class="boss-hud" id="boss-hud" hidden><span>装甲巨人</span><div id="boss-track" role="progressbar" aria-label="装甲巨人のライフ" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div id="boss-fill"></div></div></div>
+          <div class="boss-hud" id="boss-hud" hidden>
+            <div class="boss-heading"><span id="boss-kind">中ボス</span><strong id="boss-name">装甲巨人</strong><span id="boss-hp"></span></div>
+            <div id="boss-track" role="progressbar" aria-label="ボスのライフ" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div id="boss-fill"></div></div>
+          </div>
           <div class="overlay" id="overlay">
             <div class="overlay-content">
               <h1 class="game-title" id="game-title">DEAD<span> RUSH</span></h1>
               <p class="overlay-title" id="overlay-title" hidden></p>
               <p class="overlay-copy" id="overlay-copy">数千体のゾンビを、一太刀でなぎ倒せ。</p>
-              <button class="primary" id="start" type="button"><span class="play-glyph" aria-hidden="true"></span><span id="start-text">ゲームスタート</span></button>
+              <button class="primary" id="start" type="button"><span class="play-glyph" aria-hidden="true"></span><span id="start-text">キャラクター選択</span></button>
               <button class="restart" id="restart" type="button" hidden>最初から</button>
-              <p class="enter-note"><kbd>Enter</kbd> でも開始</p>
+              <p class="enter-note"><kbd>Enter</kbd> で役職を選ぶ</p>
             </div>
           </div>
         </div>
@@ -89,15 +92,21 @@
         <div class="touch-actions">
           <button type="button" data-key="ShiftLeft">ダッシュ</button>
           <button type="button" class="touch-attack" data-key="Space">斬る</button>
+          <button type="button" class="touch-role" data-key="KeyE"><span id="touch-role-name">断空斬</span> <span id="touch-role-state"></span></button>
           <button type="button" class="touch-special" data-key="KeyF"><span id="touch-special-name">天裂無双</span> <span id="touch-special-state"></span></button>
         </div>
       </div>
 
       <div class="arena-footer">
         <span class="run-status"><span aria-hidden="true"></span><span id="run-status" role="status">出撃待機中</span></span>
-        <button class="special-control" id="special" type="button" disabled>
-          <kbd>F</kbd><span>天裂無双</span><span id="special-state">出撃後に使用可能</span>
-        </button>
+        <div class="skill-controls">
+          <button class="special-control role-control" id="role-skill" type="button" disabled>
+            <kbd>E</kbd><span id="role-skill-name">断空斬</span><span class="skill-state" id="role-state">出撃後に使用可能</span>
+          </button>
+          <button class="special-control" id="special" type="button" disabled>
+            <kbd>F</kbd><span id="special-name">天裂無双</span><span class="skill-state" id="special-state">出撃後に使用可能</span>
+          </button>
+        </div>
         <span class="footer-hint"><kbd>Esc</kbd> 一時停止</span>
       </div>
     </section>
@@ -110,7 +119,7 @@
       </section>
 
       <section class="panel growth">
-        <h2 class="panel-title"><span class="panel-icon growth-icon" aria-hidden="true">↗</span>成長</h2>
+        <h2 class="panel-title"><span class="panel-icon growth-icon" aria-hidden="true">↗</span>成長<span class="role-tag" id="active-role">剣士</span></h2>
         <div class="growth-stats">
           <div><span>攻撃力</span><strong id="power">24</strong></div>
           <div><span>移動速度</span><strong id="speed">91</strong></div>
@@ -119,7 +128,7 @@
           <li data-level="2" title="3連撃目で全方向を攻撃"><span>Lv.2</span>旋風斬り</li>
           <li data-level="3" title="旋風斬りと同時に遠くまで届く斬撃を放つ"><span>Lv.3</span>飛刃刀</li>
           <li data-level="5" title="ダッシュで通り道にいる敵を斬る"><span>Lv.5</span>残影突進</li>
-          <li data-level="8" title="必殺技の範囲が広がり、再使用までが短くなる"><span>Lv.8</span>天裂無双・極</li>
+          <li data-level="8" title="必殺技の範囲と威力が増加"><span>Lv.8</span>天裂無双・極</li>
         </ul>
       </section>
 
@@ -138,11 +147,24 @@
           <kbd>Shift</kbd>
         </div>
         <div class="control-row">
-          <div><strong>必殺技</strong><small>画面内の群れを一掃</small></div>
+          <div><strong>固有スキル</strong><small>役職によって変化</small></div>
+          <kbd>E</kbd>
+        </div>
+        <div class="control-row">
+          <div><strong>必殺技</strong><small>画面内を一掃・再使用まで20秒</small></div>
           <kbd>F</kbd>
         </div>
       </section>
 
+      <details class="panel enemy-guide">
+        <summary>特殊な敵</summary>
+        <dl>
+          <dt>盾兵</dt><dd>通常の斬撃に何度も耐える。</dd>
+          <dt>狂走兵</dt><dd>足が速く、群れから飛び出す。</dd>
+          <dt>弓兵</dt><dd>離れた場所から矢を放つ。</dd>
+          <dt>呪術師</dt><dd>足元に予告を出して雷を落とす。</dd>
+        </dl>
+      </details>
       <section class="panel pickup">
         <div class="pickup-icon" aria-hidden="true"><span></span></div>
         <div>
@@ -152,6 +174,25 @@
       </section>
     </aside>
   </main>
+
+  <dialog class="choice-dialog role-dialog" id="role-dialog" aria-labelledby="role-title">
+    <div class="dialog-heading">
+      <h2 id="role-title">キャラクター選択</h2>
+      <p>固有スキルと初期能力の違う4つの役職から選択。</p>
+    </div>
+    <div class="choice-grid" id="role-options"></div>
+    <div class="dialog-actions">
+      <button class="restart" type="button" id="role-cancel">戻る</button>
+      <button class="primary" type="button" id="deploy"><span class="play-glyph" aria-hidden="true"></span>この役職で出撃</button>
+    </div>
+  </dialog>
+
+  <dialog class="choice-dialog upgrade-dialog" id="upgrade-dialog" aria-labelledby="upgrade-title" aria-describedby="upgrade-copy">
+    <div class="dialog-heading">
+      <h2 id="upgrade-title">レベルアップ</h2>
+      <p id="upgrade-copy">強化を1つ選んで戦闘に戻る。</p>
+    </div>
+    <div class="choice-grid" id="upgrade-options"></div>
+  </dialog>
 </body>
 </html>
-
