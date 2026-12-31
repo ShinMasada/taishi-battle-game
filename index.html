@@ -7,28 +7,81 @@
   <meta name="description" content="押し寄せる数千体のゾンビをなぎ倒す、2Dピクセルアクション。">
   <title>DEAD RUSH — ゾンビ無双</title>
   <link rel="stylesheet" href="style.css">
+  <script defer src="progression.js"></script>
+  <script defer src="items.js"></script>
+  <script defer src="home.js"></script>
+  <script defer src="city.js"></script>
+  <script defer src="tower.js"></script>
+  <script defer src="bgm.js"></script>
   <script defer src="game.js"></script>
 </head>
 <body>
-  <header class="site-header">
+  <header class="site-header" id="site-header">
     <div class="header-inner">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"><span class="pixel-sword"></span></span>
         <span class="wordmark">DEAD<span>RUSH</span></span>
         <span class="brand-sub">ゾンビ無双</span>
       </div>
+      <nav class="screen-nav" id="screen-nav" aria-label="画面切替">
+        <button type="button" data-screen="home" aria-current="page">ホーム</button>
+        <button type="button" data-screen="battle" id="nav-battle">出撃</button>
+        <button type="button" data-screen="gacha">ガチャ</button>
+        <button type="button" data-screen="equipment">装備</button>
+        <button type="button" data-screen="skill">スキルツリー</button>
+        <button type="button" class="menu-fullscreen" id="menu-fullscreen">全画面にする</button>
+      </nav>
       <div class="tools">
-        <button class="tool" id="sound" type="button" aria-pressed="true" aria-label="効果音オン">
-          <span class="sound-glyph" aria-hidden="true"></span><span class="sound-label">効果音</span>
+        <span class="wallet" aria-label="所持コイン"><span class="coin-glyph" aria-hidden="true"></span><strong id="wallet-coins">0</strong></span>
+        <button class="tool" id="sound" type="button" aria-pressed="true" aria-label="サウンドオン">
+          <span class="sound-glyph" aria-hidden="true"></span><span class="sound-label">サウンドオン</span>
         </button>
         <button class="tool square" id="fullscreen" type="button" aria-label="全画面にする" title="全画面にする">
           <span class="fullscreen-glyph" aria-hidden="true"></span>
+        </button>
+        <button class="tool screen-menu" id="screen-menu" type="button" aria-label="画面切替メニュー" aria-expanded="false" aria-controls="screen-nav">
+          <span class="screen-menu-glyph" aria-hidden="true"></span><span class="screen-menu-text">メニュー</span>
         </button>
       </div>
     </div>
   </header>
 
-  <main class="layout">
+  <main class="home-shell" id="home-screen" aria-labelledby="home-title" tabindex="-1">
+    <div class="home-grid">
+      <section class="home-hero">
+        <div class="home-hero-content">
+          <h1 class="game-title home-title" id="home-title">DEAD<span> RUSH</span></h1>
+          <p>広がった廃墟市街で、1ウェーブ50万体の大群を迎え撃つ。</p>
+          <div class="home-hero-actions">
+            <button class="primary" id="home-deploy" type="button"><span class="play-glyph" aria-hidden="true"></span><span id="home-deploy-label">出撃する</span></button>
+            <button class="tool" id="home-restart" type="button" hidden>新しく出撃</button>
+          </div>
+        </div>
+      </section>
+      <section class="home-gacha" aria-labelledby="home-gacha-title">
+        <div class="home-chest-scene" aria-hidden="true"><canvas id="home-chest" width="40" height="32"></canvas></div>
+        <div class="home-gacha-content">
+          <h2 id="home-gacha-title">ドロップガチャ</h2>
+          <p id="home-gacha-count"></p>
+          <button class="shop-button" id="home-gacha" type="button">ガチャを開く <span aria-hidden="true">→</span></button>
+        </div>
+      </section>
+    </div>
+    <section class="home-training" aria-labelledby="home-training-title">
+      <div class="training-copy">
+        <h2 id="home-training-title">スキルツリー</h2>
+        <p>累計撃破で獲得したポイントを使い、6系統のスキルを習得。</p>
+      </div>
+      <div class="training-balance"><strong id="home-skill-points">2</strong><span>ポイント</span></div>
+      <button class="tool" id="open-skill-tree" type="button">スキルツリーを開く <span aria-hidden="true">→</span></button>
+    </section>
+    <section class="home-loadout" aria-labelledby="home-loadout-title">
+      <h2 id="home-loadout-title">現在の装備</h2>
+      <div id="home-loadout" class="loadout-grid"></div>
+    </section>
+  </main>
+
+  <main class="layout" id="battle-screen" aria-label="戦闘画面" tabindex="-1" hidden>
     <section class="battle" aria-label="ゲーム">
       <div class="hud" aria-label="戦闘状況">
         <div class="stat stat-health">
@@ -43,8 +96,9 @@
           <div class="xp-track" id="xp-track" role="progressbar" aria-label="次のレベルまでの経験値" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="xp-fill"></div></div>
         </div>
         <div class="stat stat-horde">
-          <div class="stat-label"><span class="hud-icon" aria-hidden="true">≋</span>敵の数</div>
+          <div class="stat-label"><span class="hud-icon" aria-hidden="true">≋</span>戦場の敵</div>
           <strong id="horde" class="stat-value">0</strong>
+          <span id="wave-number" class="reserve-count" aria-label="現在のウェイブ"></span>
         </div>
         <div class="stat">
           <div class="stat-label"><span class="hud-icon" aria-hidden="true">✕</span>撃破</div>
@@ -58,10 +112,14 @@
 
       <div class="arena-frame">
         <div class="arena" id="arena">
-          <canvas id="game" width="440" height="276" aria-label="廃墟市街のゾンビ戦闘アリーナ"></canvas>
+          <canvas id="game" width="440" height="276" aria-label="廃墟市街と雷冠塔のゾンビ戦場"></canvas>
           <div class="arena-shade" aria-hidden="true"></div>
           <div class="arena-top">
-            <span class="location"><span aria-hidden="true"></span>廃墟市街 <time id="clock">00:00</time></span>
+            <div class="arena-indicators">
+              <span class="location"><span aria-hidden="true"></span><strong id="zone-name">中央交差点</strong><time id="clock">00:00</time></span>
+              <span class="wave-goal" id="wave-goal"></span>
+              <span class="wave-goal wave-reserves" id="wave-reserves"></span>
+            </div>
             <button class="pause" id="pause" type="button" aria-label="一時停止" title="一時停止 (Esc)" hidden><span aria-hidden="true">Ⅱ</span></button>
           </div>
           <p class="combat-callout" id="combat-callout" role="status" hidden></p>
@@ -74,8 +132,18 @@
               <h1 class="game-title" id="game-title">DEAD<span> RUSH</span></h1>
               <p class="overlay-title" id="overlay-title" hidden></p>
               <p class="overlay-copy" id="overlay-copy">数千体のゾンビを、一太刀でなぎ倒せ。</p>
+              <p class="game-over-wave" id="result-wave" hidden></p>
+              <dl class="game-over-stats" id="game-over-stats" aria-label="戦闘結果" hidden>
+                <div><dt>生存時間</dt><dd id="result-time">00:00</dd></div>
+                <div><dt>撃破数</dt><dd id="result-kills">0</dd></div>
+                <div><dt>レベル</dt><dd id="result-level">1</dd></div>
+                <div><dt>スコア</dt><dd id="result-score">0</dd></div>
+              </dl>
               <button class="primary" id="start" type="button"><span class="play-glyph" aria-hidden="true"></span><span id="start-text">キャラクター選択</span></button>
-              <button class="restart" id="restart" type="button" hidden>最初から</button>
+              <div class="arena-menu">
+                <button class="restart" id="restart" type="button" hidden>最初から</button>
+                <button class="restart" id="return-home" type="button" hidden>ホームに戻る</button>
+              </div>
               <p class="enter-note"><kbd>Enter</kbd> で役職を選ぶ</p>
             </div>
           </div>
@@ -90,23 +158,30 @@
           <button type="button" class="right" data-key="ArrowRight" aria-label="右へ移動">→</button>
         </div>
         <div class="touch-actions">
-          <button type="button" data-key="ShiftLeft">ダッシュ</button>
-          <button type="button" class="touch-attack" data-key="Space">斬る</button>
+          <button type="button" data-key="ShiftLeft"><span id="touch-dash-name">ダッシュ</span> <small id="touch-dash-state"></small></button>
+          <button type="button" class="touch-attack" data-key="Space" id="touch-attack">攻撃</button>
           <button type="button" class="touch-role" data-key="KeyE"><span id="touch-role-name">断空斬</span> <span id="touch-role-state"></span></button>
           <button type="button" class="touch-special" data-key="KeyF"><span id="touch-special-name">天裂無双</span> <span id="touch-special-state"></span></button>
+          <button type="button" class="touch-power" data-key="KeyQ" id="touch-power"><span id="touch-power-name">特殊能力</span> <span id="touch-power-state"></span></button>
+          <button type="button" class="touch-upgrade" data-key="KeyU"><span>強化 </span><strong id="touch-upgrade-points">0</strong></button>
         </div>
       </div>
 
       <div class="arena-footer">
         <span class="run-status"><span aria-hidden="true"></span><span id="run-status" role="status">出撃待機中</span></span>
+        <button class="tower-door" id="tower-door" type="button" hidden><span id="tower-door-label">雷冠塔に入る</span><kbd>R</kbd></button>
         <div class="skill-controls">
           <button class="special-control role-control" id="role-skill" type="button" disabled>
             <kbd>E</kbd><span id="role-skill-name">断空斬</span><span class="skill-state" id="role-state">出撃後に使用可能</span>
+          </button>
+          <button class="special-control role-control" id="power-skill" type="button" disabled>
+            <kbd>Q</kbd><span id="power-skill-name">特殊能力</span><span class="skill-state" id="power-state">未装備</span>
           </button>
           <button class="special-control" id="special" type="button" disabled>
             <kbd>F</kbd><span id="special-name">天裂無双</span><span class="skill-state" id="special-state">出撃後に使用可能</span>
           </button>
         </div>
+        <button class="special-control upgrade-control" id="open-upgrades" type="button" disabled><kbd>U</kbd>強化 <strong id="upgrade-points">0</strong></button>
         <span class="footer-hint"><kbd>Esc</kbd> 一時停止</span>
       </div>
     </section>
@@ -135,15 +210,19 @@
       <section class="panel controls">
         <h2 class="panel-title"><span class="panel-icon keyboard-icon" aria-hidden="true"></span>操作方法</h2>
         <div class="control-row">
-          <div><strong>移動</strong><small>方向キーでも移動</small></div>
+          <div><strong>移動</strong><small>方向キーにも対応。廃車やバリケードは回り込む</small></div>
           <div class="key-group"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
         </div>
         <div class="control-row">
-          <div><strong>剣で攻撃</strong><small>長押しで連斬、クリックでも攻撃</small></div>
+          <div><strong>雷冠塔</strong><small>中央交差点の北にある入口で入る・戻る</small></div>
+          <kbd>R</kbd>
+        </div>
+        <div class="control-row">
+          <div><strong id="attack-label">剣で攻撃</strong><small id="attack-hint">長押しで連斬、クリックでも攻撃</small></div>
           <kbd>Space</kbd>
         </div>
         <div class="control-row">
-          <div><strong>ダッシュ</strong><small>ゾンビの群れをすり抜ける</small></div>
+          <div><strong id="dash-label">ダッシュ</strong><small id="dash-hint">ゾンビの群れをすり抜ける</small></div>
           <kbd>Shift</kbd>
         </div>
         <div class="control-row">
@@ -159,8 +238,10 @@
       <details class="panel enemy-guide">
         <summary>特殊な敵</summary>
         <dl>
-          <dt>盾兵</dt><dd>通常の斬撃に何度も耐える。</dd>
+          <dt>盾兵</dt><dd>ウェーブ開始時から群れに混ざり、通常攻撃に何度も耐える。</dd>
+          <dt>装甲ゾンビ</dt><dd>青緑の装甲をまとい、盾兵よりさらに体力が高い。</dd>
           <dt>狂走兵</dt><dd>足が速く、群れから飛び出す。</dd>
+          <dt>疾走ゾンビ</dt><dd>赤橙色の服で、通常ゾンビの3倍の速さで接近する。</dd>
           <dt>弓兵</dt><dd>離れた場所から矢を放つ。</dd>
           <dt>呪術師</dt><dd>足元に予告を出して雷を落とす。</dd>
         </dl>
@@ -169,7 +250,7 @@
         <div class="pickup-icon" aria-hidden="true"><span></span></div>
         <div>
           <h2>回復キット</h2>
-          <p>近づくとライフが <strong>25</strong> 回復。瀕死になると「不屈」で自動回復。</p>
+          <p>近づくとライフが <strong>25</strong> 回復。被弾から3秒経つと自然回復も始まります。</p>
         </div>
       </section>
     </aside>
@@ -178,7 +259,7 @@
   <dialog class="choice-dialog role-dialog" id="role-dialog" aria-labelledby="role-title">
     <div class="dialog-heading">
       <h2 id="role-title">キャラクター選択</h2>
-      <p>固有スキルと初期能力の違う4つの役職から選択。</p>
+      <p>固有スキルと初期能力の違う10種類の役職から選択。</p>
     </div>
     <div class="choice-grid" id="role-options"></div>
     <div class="dialog-actions">
@@ -190,9 +271,78 @@
   <dialog class="choice-dialog upgrade-dialog" id="upgrade-dialog" aria-labelledby="upgrade-title" aria-describedby="upgrade-copy">
     <div class="dialog-heading">
       <h2 id="upgrade-title">レベルアップ</h2>
-      <p id="upgrade-copy">強化を1つ選んで戦闘に戻る。</p>
+      <p id="upgrade-copy">残りの強化ポイントは後から使えます。</p>
     </div>
     <div class="choice-grid" id="upgrade-options"></div>
+    <div class="dialog-actions"><button class="restart" id="close-upgrades" type="button">戦闘に戻る</button></div>
   </dialog>
+
+  <main class="choice-dialog hub-screen tree-dialog" id="skill-screen" aria-labelledby="skill-title" tabindex="-1" hidden>
+    <div class="dialog-heading tree-heading">
+      <div><h2 id="skill-title">スキルツリー</h2><p id="skill-summary"></p></div>
+      <div class="training-balance"><strong id="skill-points">2</strong><span>ポイント</span></div>
+    </div>
+    <nav class="tree-tabs" id="skill-tabs" aria-label="スキルの系統"></nav>
+    <div class="tree-layout">
+      <div class="skill-graph" id="skill-graph" aria-label="習得経路"></div>
+      <section class="skill-detail" aria-labelledby="selected-skill">
+        <h3 id="selected-skill"></h3>
+        <p id="selected-effect"></p>
+        <p id="selected-condition" class="skill-condition"></p>
+        <div><button class="primary" id="learn-skill" type="button">習得する</button></div>
+        <p id="skill-feedback" class="skill-feedback" role="status"></p>
+      </section>
+    </div>
+    <div class="dialog-actions"><button class="restart" id="close-skill-tree" type="button">ホームに戻る</button></div>
+  </main>
+
+  <main class="choice-dialog hub-screen gacha-dialog" id="gacha-screen" aria-labelledby="gacha-title" tabindex="-1" hidden>
+    <div class="dialog-heading">
+      <h2 id="gacha-title">ドロップガチャ</h2>
+      <p><strong id="gacha-count"></strong> <span id="gacha-rates"></span></p>
+    </div>
+    <nav class="gacha-banners" id="gacha-banners" aria-label="ガチャの種類"></nav>
+    <div class="gacha-stage" id="gacha-stage" data-phase="idle">
+      <div class="gacha-rays" aria-hidden="true"></div>
+      <div class="gacha-orbit" aria-hidden="true"></div>
+      <div class="gacha-sweep" aria-hidden="true"></div>
+      <div class="gacha-particles" id="gacha-particles" aria-hidden="true"></div>
+      <canvas id="gacha-picture" width="40" height="32" aria-hidden="true"></canvas>
+    </div>
+    <div class="gacha-reward" id="gacha-result" role="status" aria-atomic="true">
+      <span id="gacha-rarity"></span><strong id="gacha-name">コインで宝箱を開けよう</strong><small id="gacha-detail">コインは敵を倒すと自動で受け取れます。</small>
+    </div>
+    <div class="gacha-batch" id="gacha-batch" hidden>
+      <p id="gacha-batch-summary" class="gacha-batch-summary"></p>
+      <div id="gacha-results" class="gacha-results" role="group" aria-label="10連の結果"></div>
+    </div>
+    <div class="dialog-actions gacha-actions">
+      <button class="restart" type="button" id="gacha-close">戻る</button>
+      <span class="gacha-wallet"><span class="coin-glyph" aria-hidden="true"></span><strong id="gacha-coins">0</strong></span>
+      <button class="restart" type="button" id="gacha-equip" hidden>装備する</button>
+      <button class="tool gacha-single" type="button" id="gacha-pull">1回引く · 100</button>
+      <button class="primary gacha-ten" type="button" id="gacha-pull-ten">10連引く · 1,000</button>
+    </div>
+  </main>
+
+  <main class="choice-dialog hub-screen equipment-dialog" id="equipment-screen" aria-labelledby="equipment-title" tabindex="-1" hidden>
+    <div class="dialog-heading">
+      <h2 id="equipment-title">装備</h2>
+      <p>次の出撃で使う装備を選択。<span id="equipment-count"></span></p>
+    </div>
+    <nav class="equipment-filters" id="equipment-filters" aria-label="装備の種類"></nav>
+    <div class="equipment-tools">
+      <input id="equipment-search" type="search" aria-label="アイテム名で検索" placeholder="アイテム名で検索" autocomplete="off">
+      <label><input id="equipment-owned" type="checkbox">所持のみ</label>
+    </div>
+    <nav class="equipment-pages" aria-label="装備一覧のページ">
+      <button class="tool" type="button" id="equipment-prev" aria-label="前のページ">前へ</button>
+      <span id="equipment-page" role="status"></span>
+      <button class="tool" type="button" id="equipment-next" aria-label="次のページ">次へ</button>
+    </nav>
+    <div class="choice-grid" id="equipment-items"></div>
+    <p class="equipment-status" id="equipment-status" role="status"></p>
+    <div class="dialog-actions"><button class="restart" type="button" id="equipment-close">戻る</button></div>
+  </main>
 </body>
 </html>
